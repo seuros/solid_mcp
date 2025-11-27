@@ -4,6 +4,8 @@ module SolidMCP
   class Engine < ::Rails::Engine
     isolate_namespace SolidMCP
 
+    config.solid_mcp = ActiveSupport::OrderedOptions.new
+
     config.generators do |g|
       g.test_framework :minitest
     end
@@ -21,6 +23,10 @@ module SolidMCP
     initializer "solid_mcp.configuration" do
       # Set default configuration if not already configured
       SolidMCP.configuration ||= Configuration.new
+
+      config.solid_mcp.each do |name, value|
+        SolidMCP.configuration.public_send("#{name}=", value)
+      end
     end
 
     initializer "solid_mcp.start_message_writer" do
