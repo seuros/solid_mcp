@@ -101,7 +101,7 @@ fn equal_credentials_share_a_cache_key() {
 }
 
 #[test]
-fn every_credential_has_its_own_fingerprint_whatever_the_peer() {
+fn every_credential_and_peer_has_its_own_fingerprint() {
     let alice = Credentials {
         headers: [("authorization".to_owned(), "Bearer a".to_owned())].into(),
         peer: None,
@@ -112,7 +112,7 @@ fn every_credential_has_its_own_fingerprint_whatever_the_peer() {
         peer: None,
     };
 
-    assert_eq!(credential_fingerprint(&alice), credential_fingerprint(&moved));
+    assert_ne!(credential_fingerprint(&alice), credential_fingerprint(&moved));
     assert_ne!(credential_fingerprint(&alice), credential_fingerprint(&scoped));
 }
 

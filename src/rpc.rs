@@ -258,15 +258,26 @@ impl RpcClient {
     }
 
     async fn send(&self, body: Vec<u8>, request: &Request) -> Result<Reply, RpcError> {
-        let _permit = self
-            .permits
-            .acquire()
-            .await
-            .map_err(|_| RpcError::Transport("rpc concurrency limiter closed".to_owned()))?;
         let operation = request.operation.as_str();
         let text = match &self.transport {
-            Transport::Docking(bay) => self.dock(bay, operation, body).await?,
+            // The bay queues on its own; on its own task, a call the caller gave up on still
+            // reaches the bay's timeout, which recycles a stuck worker.
+            Transport::Docking(bay) => {
+                let call = dock(
+                    Arc::clone(bay),
+                    self.authorization.clone(),
+                    self.max_reply_bytes,
+                    operation,
+                    body,
+                );
+                tokio::spawn(call)
+                    .await
+                    .map_err(|error| RpcError::Transport(format!("bay call failed: {error}")))??
+            }
             Transport::Http { url, client } => {
+                let _permit = self.permits.acquire().await.map_err(|_| {
+                    RpcError::Transport("rpc concurrency limiter closed".to_owned())
+                })?;
                 self.post(client, &format!("{url}/{operation}"), body).await?
             }
         };
@@ -274,61 +285,6 @@ impl RpcClient {
             .map_err(|error| RpcError::InvalidReply(error.to_string()))?;
         reply.validate_for(request)?;
         Ok(reply)
-    }
-
-    /// One POST through the bay; a request the app never saw is not retried here either.
-    async fn dock(&self, bay: &Bay, operation: &str, body: Vec<u8>) -> Result<Vec<u8>, RpcError> {
-        let len = body.len().to_string();
-        let mut hail = HailFrame::default();
-        for (name, value) in [
-            (&b"REQUEST_METHOD"[..], &b"POST"[..]),
-            (b"SCRIPT_NAME", b""),
-            (b"PATH_INFO", format!("/{operation}").as_bytes()),
-            (b"QUERY_STRING", b""),
-            (b"SERVER_NAME", b"localhost"),
-            (b"SERVER_PORT", b"80"),
-            (b"SERVER_PROTOCOL", b"HTTP/1.1"),
-            (b"SERVER_SOFTWARE", concat!("solid_mcp/", env!("CARGO_PKG_VERSION")).as_bytes()),
-            (b"REMOTE_ADDR", b"127.0.0.1"),
-            (b"CONTENT_TYPE", b"application/json"),
-            (b"CONTENT_LENGTH", len.as_bytes()),
-            (b"HTTP_ACCEPT", b"application/json"),
-            (b"HTTP_AUTHORIZATION", self.authorization.as_bytes()),
-        ] {
-            hail.param(name, value);
-        }
-        let mut body = HailBody::Memory(body.into());
-        let landing = bay
-            .dispatch(&mut hail, &mut body, false)
-            .await
-            .map_err(|error| RpcError::Transport(error.to_string()))?;
-        if !(200..300).contains(&landing.status) {
-            return Err(RpcError::Http(landing.status));
-        }
-        let mut text = Vec::new();
-        match landing.body {
-            LandingBody::Empty => {}
-            LandingBody::Full(bytes) => text.extend_from_slice(&bytes),
-            LandingBody::Stream { first, mut rest } => {
-                for chunk in first {
-                    text.extend_from_slice(&chunk);
-                }
-                while let Some(chunk) = rest.next().await {
-                    let chunk = chunk.map_err(|error| RpcError::Transport(error.to_string()))?;
-                    text.extend_from_slice(&chunk);
-                    if text.len() > self.max_reply_bytes {
-                        return Err(RpcError::Transport("reply over the size limit".to_owned()));
-                    }
-                }
-            }
-            LandingBody::File(_) | LandingBody::Tunnel(_) => {
-                return Err(RpcError::InvalidReply("reply is not a JSON body".to_owned()));
-            }
-        }
-        if text.len() > self.max_reply_bytes {
-            return Err(RpcError::Transport("reply over the size limit".to_owned()));
-        }
-        Ok(text)
     }
 
     async fn post(
@@ -359,11 +315,79 @@ impl RpcClient {
     }
 }
 
+/// One POST through the bay; a request the app never saw is not retried here either.
+async fn dock(
+    bay: Arc<Bay>,
+    authorization: HeaderValue,
+    max_reply_bytes: usize,
+    operation: &'static str,
+    body: Vec<u8>,
+) -> Result<Vec<u8>, RpcError> {
+    let len = body.len().to_string();
+    let mut hail = HailFrame::default();
+    for (name, value) in [
+        (&b"REQUEST_METHOD"[..], &b"POST"[..]),
+        (b"SCRIPT_NAME", b""),
+        (b"PATH_INFO", format!("/{operation}").as_bytes()),
+        (b"QUERY_STRING", b""),
+        (b"SERVER_NAME", b"localhost"),
+        (b"SERVER_PORT", b"80"),
+        (b"SERVER_PROTOCOL", b"HTTP/1.1"),
+        (b"SERVER_SOFTWARE", concat!("solid_mcp/", env!("CARGO_PKG_VERSION")).as_bytes()),
+        (b"REMOTE_ADDR", b"127.0.0.1"),
+        (b"CONTENT_TYPE", b"application/json"),
+        (b"CONTENT_LENGTH", len.as_bytes()),
+        (b"HTTP_ACCEPT", b"application/json"),
+        (b"HTTP_AUTHORIZATION", authorization.as_bytes()),
+    ] {
+        hail.param(name, value);
+    }
+    let mut body = HailBody::Memory(body.into());
+    let landing = bay
+        .dispatch(&mut hail, &mut body, false)
+        .await
+        .map_err(|error| RpcError::Transport(error.to_string()))?;
+    if !(200..300).contains(&landing.status) {
+        return Err(RpcError::Http(landing.status));
+    }
+    let mut text = Vec::new();
+    match landing.body {
+        LandingBody::Empty => {}
+        LandingBody::Full(bytes) => text.extend_from_slice(&bytes),
+        LandingBody::Stream { first, mut rest } => {
+            for chunk in first {
+                text.extend_from_slice(&chunk);
+            }
+            while let Some(chunk) = rest.next().await {
+                let chunk = chunk.map_err(|error| RpcError::Transport(error.to_string()))?;
+                text.extend_from_slice(&chunk);
+                if text.len() > max_reply_bytes {
+                    return Err(RpcError::Transport("reply over the size limit".to_owned()));
+                }
+            }
+        }
+        LandingBody::File(_) | LandingBody::Tunnel(_) => {
+            return Err(RpcError::InvalidReply("reply is not a JSON body".to_owned()));
+        }
+    }
+    if text.len() > max_reply_bytes {
+        return Err(RpcError::Transport("reply over the size limit".to_owned()));
+    }
+    Ok(text)
+}
+
+/// `http://` to loopback, with no userinfo: anything else carries credentials in clear.
 fn is_loopback_http(url: &str) -> bool {
     let Some(rest) = url.strip_prefix("http://") else { return false };
-    let authority = rest.split('/').next().unwrap_or_default();
-    let host = authority.rsplit_once(':').map_or(authority, |(host, _)| host);
-    matches!(host, "localhost" | "127.0.0.1" | "[::1]")
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.contains('@') {
+        return false;
+    }
+    let host = authority.strip_prefix('[').map_or_else(
+        || authority.split(':').next().map(str::to_owned),
+        |bracketed| bracketed.split(']').next().map(|host| format!("[{host}]")),
+    );
+    matches!(host.as_deref(), Some("localhost" | "127.0.0.1" | "[::1]"))
 }
 
 fn http_client() -> BoxService<HttpRequest, Response, OpaqueError> {
@@ -405,7 +429,14 @@ mod tests {
         for url in ["http://127.0.0.1:3000/x", "http://localhost/x", "http://[::1]:80"] {
             assert!(is_loopback_http(url), "{url}");
         }
-        for url in ["http://10.0.0.5:3000/x", "http://localhost.evil.com/x", "https://rails"] {
+        for url in [
+            "http://10.0.0.5:3000/x",
+            "http://localhost.evil.com/x",
+            "https://rails",
+            "http://evil.com:1@localhost/x",
+            "http://localhost@evil.com/x",
+            "http://localhost:3000@evil.com/x",
+        ] {
             assert!(!is_loopback_http(url), "{url}");
         }
     }

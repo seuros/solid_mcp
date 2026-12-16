@@ -34,18 +34,28 @@ const RAILS_PROTOCOL_VERSION: &str = "2026-07-28";
 const MAX_CACHED_IDENTITIES: usize = 10_000;
 const INVALID_PARAMS: i64 = -32_602;
 const MAX_CACHED_MANIFESTS: usize = 256;
+const MANIFEST_IDLE: Duration = Duration::from_secs(300);
+
+struct CachedProfile {
+    profile: Arc<SessionProfile>,
+    used: std::sync::Mutex<Instant>,
+}
 
 /// Session profiles by manifest digest.
 #[derive(Default)]
-pub struct Manifests(DashMap<String, Arc<SessionProfile>>);
+pub struct Manifests(DashMap<String, CachedProfile>);
 
 impl Manifests {
     fn get(&self, digest: &str) -> Option<Arc<SessionProfile>> {
-        self.0.get(digest).map(|profile| Arc::clone(&profile))
+        self.0.get(digest).map(|cached| {
+            *cached.used.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Instant::now();
+            Arc::clone(&cached.profile)
+        })
     }
 
-    /// Cache `manifest` under its own digest, which is returned. Past the cap an
-    /// arbitrary entry goes; a caller whose manifest went is identified again.
+    /// Cache `manifest` under its own digest, which is returned. Past the cap, entries
+    /// unused for a while make room; recently used ones stay, so a request between
+    /// authentication and the middleware always finds its manifest.
     fn insert(&self, manifest: Manifest, rpc: &Arc<RpcClient>) -> Result<String, String> {
         let mut profile = SessionProfile::new(&manifest.digest);
         for tool in manifest.tools {
@@ -53,12 +63,16 @@ impl Manifests {
             profile.tool_extras.push(Arc::new(proxy));
         }
         if self.0.len() >= MAX_CACHED_MANIFESTS {
-            let evicted = self.0.iter().map(|entry| entry.key().clone()).next();
-            if let Some(evicted) = evicted {
-                self.0.remove(&evicted);
-            }
+            self.0.retain(|_, cached| {
+                let used = *cached.used.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                used.elapsed() < MANIFEST_IDLE
+            });
         }
-        self.0.insert(manifest.digest.clone(), Arc::new(profile));
+        let cached = CachedProfile {
+            profile: Arc::new(profile),
+            used: std::sync::Mutex::new(Instant::now()),
+        };
+        self.0.insert(manifest.digest.clone(), cached);
         Ok(manifest.digest)
     }
 }
@@ -178,8 +192,9 @@ fn credentials_of(request: &HttpAuthRequest<'_>) -> Credentials {
     Credentials { headers, peer: request.peer.map(|peer| peer.to_string()) }
 }
 
+/// Everything Rails authenticates on, peer included.
 fn credential_fingerprint(credentials: &Credentials) -> String {
-    let encoded = serde_json::to_vec(&credentials.headers).unwrap_or_default();
+    let encoded = serde_json::to_vec(credentials).unwrap_or_default();
     hex::encode(&Sha256::digest(encoded)[..8])
 }
 
