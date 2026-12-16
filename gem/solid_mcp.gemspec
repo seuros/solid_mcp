@@ -21,7 +21,7 @@ Gem::Specification.new do |spec|
   spec.files = Dir["lib/**/*.rb", "lib/**/*.ru", "LICENSE.txt", "README.md"]
   spec.require_paths = [ "lib" ]
 
-  spec.add_dependency "actionmcp", ">= 0.205" # raise to the release carrying StatelessRequest
+  spec.add_dependency "actionmcp", ">= 0.300.0"
   spec.add_dependency "railties", ">= 8.1"
   spec.add_dependency "shuttlebay", ">= 0.2.1"
 end

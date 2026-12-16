@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "action_mcp"
 require "solid_mcp/version"
 require "solid_mcp/configuration"
 require "solid_mcp/engine" if defined?(Rails::Engine)
