@@ -1,12 +1,55 @@
-[workspace]
-members = ["ext/solid_mcp_native/core", "ext/solid_mcp_native/ffi"]
-resolver = "2"
+[package]
+name = "solid_mcp"
+version = "1.0.0-alpha.0"
+edition = "2024"
+rust-version = "1.99"
+authors = ["Abdelkader Boudih <oss@seuros.com>"]
+description = "MCP edge server in front of Rails: speaks MCP, Rails decides who you are and runs the tools"
+license = "MIT"
+repository = "https://github.com/seuros/solid_mcp"
+keywords = ["mcp", "rails", "edge", "protocol", "llm"]
+categories = ["network-programming", "web-programming", "asynchronous"]
+publish = false
 
-[workspace.dependencies]
-solid-mcp-core = { path = "./ext/solid_mcp_native/core" }
-tokio = { version = "1.48", features = ["full"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-thiserror = "2"
+[[bin]]
+name = "solid_mcp"
+path = "src/main.rs"
+
+[dependencies]
+mcp-host = { version = "0.34", default-features = false, features = ["http"] }
+tokio = { version = "1.53", features = ["full"] }
+# Client side of the Rails RPC; the server side comes in through mcp-host.
+rama = { version = "0.5.0", features = ["http-backend", "dns", "tcp", "rustls", "ring"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
 tracing = "0.1"
-sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "postgres", "chrono"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+anyhow = "1.0"
+thiserror = "2.0"
+# Circuit breaking for the Rails RPC caller (fleet convention).
+breaker-machines = { version = "0.27.0", features = ["async"] }
+sha2 = "0.11"
+hex = "0.4"
+base64 = "0.23"
+dashmap = "6.2"
+uuid = { version = "1.27", features = ["v4"] }
+futures = "0.3"
+# Runs the shuttlebay bay; path until the crate is published.
+mothership-hangar = { path = "../../atlas_monkey_fleet/mothership/crates/hangar" }
+
+[dev-dependencies]
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3
+strip = true

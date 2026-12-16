@@ -1,0 +1,7 @@
+shared:
+  server_instructions:
+    - "SolidMCP's test app"
+  profiles:
+    primary:
+      tools:
+        - all
