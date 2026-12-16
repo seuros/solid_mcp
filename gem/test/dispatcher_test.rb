@@ -76,6 +76,14 @@ class DispatcherTest < Minitest::Test
     ActionMCP.configuration.authentication_methods = methods
   end
 
+  def test_a_caller_never_inherits_the_previous_ones_identity_or_zone
+    ActionMCP::Current.user = TokenIdentifier::User.new(id: "alice")
+    Time.zone = "Tokyo"
+
+    assert_equal "anonymous", call_tool("whoami").dig("response", "body", "result", "content", 0, "text")
+    assert_equal Time.zone_default, Time.zone
+  end
+
   def test_a_failing_operation_is_a_fault_not_an_exception
     reply = rpc("dispatch", message: "not a message")
 

@@ -12,6 +12,9 @@ module SolidMCP
     # @param request [Hash] the decoded envelope
     # @return [Hash] the reply envelope
     def call(request)
+      # A worker thread serves caller after caller: none may see the last one's identity or zone
+      ActionMCP::Current.reset
+      Time.zone = Time.zone_default
       operation = request["operation"]
       reply = { version: RPC_VERSION, operation: operation, request_id: request["request_id"] }
       reply.merge(public_send(operation, request))
