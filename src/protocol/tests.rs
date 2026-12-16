@@ -48,3 +48,32 @@ fn every_operation_names_its_path_segment() {
         assert_eq!(serde_json::json!(operation), operation.as_str());
     }
 }
+
+#[test]
+fn the_contract_fixture_pins_what_the_edge_requires() {
+    let contract = fixture("contract.json");
+
+    assert_eq!(contract["required_capabilities"], serde_json::json!(REQUIRED_CAPABILITIES));
+    for (operation, fields) in contract["accepted_fields"].as_object().unwrap() {
+        let operation: Operation = serde_json::from_value(serde_json::json!(operation)).unwrap();
+        for field in fields.as_array().unwrap() {
+            let field = field.as_str().unwrap();
+            let mut reply = serde_json::json!({
+                "version": 1, "operation": operation, "request_id": "r-1", "outcome": "accepted",
+                "describe": { "supported_versions": [1], "capabilities": [], "ready": true,
+                              "server_info": { "name": "n", "version": "v" } },
+                "principal": { "source": "s", "subject": "x" },
+                "manifest_digest": "d",
+                "manifest": { "digest": "d", "tools": [] },
+                "response": { "status": 200 }
+            });
+            reply.as_object_mut().unwrap().remove(field);
+            let mut request = Request::new(operation);
+            request.request_id = "r-1".to_owned();
+
+            let reply: Reply = serde_json::from_value(reply).unwrap();
+
+            assert!(reply.validate_for(&request).is_err(), "{operation:?} without {field}");
+        }
+    }
+}
