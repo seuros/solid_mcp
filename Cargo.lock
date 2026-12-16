@@ -1292,6 +1292,8 @@ dependencies = [
 [[package]]
 name = "mothership-docking-protocol"
 version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e43cb62ea01813b2fe88036c2e65c724a0020f97139023f4b8aea5e78626461b"
 dependencies = [
  "serde",
  "serde_json",
@@ -1301,6 +1303,8 @@ dependencies = [
 [[package]]
 name = "mothership-hangar"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12653a8005219fc50e25cbd0f53532c65217962c8ce731ded899c2b83168db95"
 dependencies = [
  "bytes",
  "chrono-machines",

@@ -34,8 +34,7 @@ base64 = "0.23"
 dashmap = "6.2"
 uuid = { version = "1.27", features = ["v4"] }
 futures = "0.3"
-# Runs the shuttlebay bay; path until the crate is published.
-mothership-hangar = { path = "../../atlas_monkey_fleet/mothership/crates/hangar" }
+mothership-hangar = "0.1"
 
 [dev-dependencies]
 
