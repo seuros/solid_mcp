@@ -4,7 +4,7 @@ module SolidMCP
   class Configuration
     attr_accessor :batch_size, :flush_interval, :delivered_retention,
                   :undelivered_retention, :polling_interval, :max_wait_time, :logger,
-                  :max_queue_size, :shutdown_timeout
+                  :max_queue_size, :shutdown_timeout, :connects_to
 
     def initialize
       @batch_size = 200

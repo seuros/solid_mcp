@@ -4,7 +4,6 @@ module SolidMCP
   class Record < ActiveRecord::Base
     self.abstract_class = true
 
-    # Use primary database connection by default
-    # Can be overridden with connects_to in production if needed
+    connects_to(**SolidMCP.configuration.connects_to) if SolidMCP.configuration.connects_to
   end
 end
