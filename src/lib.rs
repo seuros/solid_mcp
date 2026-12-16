@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use base64::Engine as _;
+use mcp_host::registry::tools::ToolBreakerConfig;
 use mcp_host::server::Server;
 use mcp_host::transport::http::{HttpTransport, HttpTransportConfig};
 use mothership_hangar::{Bay, BayConfig, HttpBaySettings};
@@ -53,8 +54,15 @@ async fn serve_with(config: &Config, mut rpc_config: RpcConfig) -> Result<()> {
     tracing::info!(server = %describe.server_info.name, "Rails is ready");
 
     let manifests = Arc::new(Manifests::default());
+    // Long enough for a tool call to queue for a bay thread and then run its whole budget.
+    let call_timeout = HttpBaySettings::attached().queue_timeout + config.dispatch_deadline;
+    let breaker = ToolBreakerConfig {
+        call_timeout_secs: call_timeout.as_secs_f64() + 5.0,
+        ..ToolBreakerConfig::default()
+    };
     let mut builder = Server::builder(describe.server_info.name, describe.server_info.version)
         .with_tools(false)
+        .with_circuit_breaker(breaker)
         .add_middleware(manifest_middleware(Arc::clone(&manifests)));
     if let Some(title) = describe.server_info.title {
         builder = builder.with_title(title);

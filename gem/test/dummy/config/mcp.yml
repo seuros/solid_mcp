@@ -6,3 +6,6 @@ shared:
     primary:
       tools:
         - all
+    minimal:
+      tools:
+        - add

@@ -84,6 +84,16 @@ class DispatcherTest < Minitest::Test
     assert_equal Time.zone_default, Time.zone
   end
 
+  def test_a_caller_never_inherits_the_previous_ones_profile
+    ActionMCP.thread_profiles.value = :minimal
+
+    tools = rpc("manifest").dig("manifest", "tools").map { it.dig("definition", "name") }
+
+    assert_equal %w[add plan_trip whoami], tools.sort
+  ensure
+    ActionMCP.thread_profiles.value = nil
+  end
+
   def test_a_failing_operation_is_a_fault_not_an_exception
     reply = rpc("dispatch", message: "not a message")
 

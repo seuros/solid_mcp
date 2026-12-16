@@ -32,6 +32,8 @@ const CLIENT_INFO_META: &str = "io.modelcontextprotocol/clientInfo";
 const RAILS_PROTOCOL_VERSION: &str = "2026-07-28";
 
 const MAX_CACHED_IDENTITIES: usize = 10_000;
+const INVALID_PARAMS: i64 = -32_602;
+const MAX_CACHED_MANIFESTS: usize = 256;
 
 /// Session profiles by manifest digest.
 #[derive(Default)]
@@ -42,14 +44,22 @@ impl Manifests {
         self.0.get(digest).map(|profile| Arc::clone(&profile))
     }
 
-    fn insert(&self, manifest: Manifest, rpc: &Arc<RpcClient>) -> Result<(), String> {
+    /// Cache `manifest` under its own digest, which is returned. Past the cap an
+    /// arbitrary entry goes; a caller whose manifest went is identified again.
+    fn insert(&self, manifest: Manifest, rpc: &Arc<RpcClient>) -> Result<String, String> {
         let mut profile = SessionProfile::new(&manifest.digest);
         for tool in manifest.tools {
             let proxy = ProxyTool::new(Arc::clone(rpc), tool.definition, tool.asks_for_input)?;
             profile.tool_extras.push(Arc::new(proxy));
         }
-        self.0.insert(manifest.digest, Arc::new(profile));
-        Ok(())
+        if self.0.len() >= MAX_CACHED_MANIFESTS {
+            let evicted = self.0.iter().map(|entry| entry.key().clone()).next();
+            if let Some(evicted) = evicted {
+                self.0.remove(&evicted);
+            }
+        }
+        self.0.insert(manifest.digest.clone(), Arc::new(profile));
+        Ok(manifest.digest)
     }
 }
 
@@ -91,7 +101,7 @@ impl RailsAuthenticator {
             Outcome::Denied => return Err(HttpTransportError::Unauthorized),
             Outcome::Fault => return Err(unavailable(reply.reason.unwrap_or_default())),
         }
-        let (Some(principal), Some(digest)) = (reply.principal, reply.manifest_digest) else {
+        let (Some(principal), Some(mut digest)) = (reply.principal, reply.manifest_digest) else {
             return Err(unavailable("identify reply is incomplete".to_owned()));
         };
         if self.manifests.get(&digest).is_none() {
@@ -101,9 +111,12 @@ impl RailsAuthenticator {
                 .await
                 .map_err(|e| unavailable(e.to_string()))?;
             let manifest = accepted_manifest(reply).map_err(unavailable)?;
-            self.manifests.insert(manifest, &self.rpc).map_err(unavailable)?;
+            // The manifest may have changed since identify: serve the one fetched.
+            digest = self.manifests.insert(manifest, &self.rpc).map_err(unavailable)?;
         }
-        Ok((AuthenticatedPrincipal::new(principal.source, principal.subject), digest))
+        // One credential per principal: a stateful session never carries two callers' credentials.
+        let subject = format!("{}.{}", principal.subject, credential_fingerprint(credentials));
+        Ok((AuthenticatedPrincipal::new(principal.source, subject), digest))
     }
 
     fn remember(&self, key: String, principal: &AuthenticatedPrincipal, digest: &str) {
@@ -163,6 +176,11 @@ fn credentials_of(request: &HttpAuthRequest<'_>) -> Credentials {
         headers.insert("authorization".to_owned(), authorization.to_owned());
     }
     Credentials { headers, peer: request.peer.map(|peer| peer.to_string()) }
+}
+
+fn credential_fingerprint(credentials: &Credentials) -> String {
+    let encoded = serde_json::to_vec(&credentials.headers).unwrap_or_default();
+    hex::encode(&Sha256::digest(encoded)[..8])
 }
 
 fn cache_key(credentials: &Credentials) -> String {
@@ -329,7 +347,10 @@ fn interpret(reply: Reply) -> Result<Step<Checkpoint>, ToolError> {
     if let Some(error) = body.get("error") {
         let message =
             error.get("message").and_then(Value::as_str).unwrap_or("Rails refused the call");
-        return Err(ToolError::Execution(message.to_owned()));
+        return Err(match error.get("code").and_then(Value::as_i64) {
+            Some(INVALID_PARAMS) => ToolError::InvalidArguments(message.to_owned()),
+            _ => ToolError::Execution(message.to_owned()),
+        });
     }
     let Some(Value::Object(mut result)) = body.get("result").cloned() else {
         return Err(ToolError::Internal("dispatch reply carries no result".to_owned()));

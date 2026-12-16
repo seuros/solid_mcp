@@ -34,7 +34,7 @@ pub enum Target {
     Url(String),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct RpcConfig {
     pub target: Target,
     pub token: Vec<u8>,
@@ -47,6 +47,12 @@ pub struct RpcConfig {
     pub failure_threshold: u32,
     pub failure_window: Duration,
     pub half_open_timeout: Duration,
+}
+
+impl std::fmt::Debug for RpcConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RpcConfig").field("target", &self.target).finish_non_exhaustive()
+    }
 }
 
 impl RpcConfig {
@@ -125,8 +131,10 @@ impl RpcClient {
             Target::Bay(bay) => Transport::Docking(Arc::clone(bay)),
             Target::Url(url) => {
                 let url = url.trim_end_matches('/').to_owned();
-                if !(url.starts_with("http://") || url.starts_with("https://")) {
-                    return Err(RpcError::Config("rails url must be an http(s) URL"));
+                if !(url.starts_with("https://") || is_loopback_http(&url)) {
+                    return Err(RpcError::Config(
+                        "rails url must be https, or http on loopback: it carries credentials",
+                    ));
                 }
                 Transport::Http { url, client: http_client() }
             }
@@ -218,9 +226,12 @@ impl RpcClient {
     ///
     /// Transport, deadline, open circuit, non-2xx, or a reply that does not answer `request`.
     pub async fn call(&self, request: Request) -> Result<Reply, RpcError> {
-        let deadline = match request.operation {
-            Operation::Dispatch => self.dispatch_deadline,
-            _ => self.control_deadline,
+        // A docked dispatch is bounded by the bay's queue and request timeouts, which
+        // recycle a stuck worker; an outer timer would drop the call before that happens.
+        let deadline = match (&self.transport, request.operation) {
+            (Transport::Docking(_), Operation::Dispatch) => None,
+            (Transport::Http { .. }, Operation::Dispatch) => Some(self.dispatch_deadline),
+            _ => Some(self.control_deadline),
         };
         let body = serde_json::to_vec(&request)
             .map_err(|error| RpcError::Transport(format!("cannot encode request: {error}")))?;
@@ -228,9 +239,12 @@ impl RpcClient {
         let outcome = self
             .breaker
             .call(|| async {
-                tokio::time::timeout(deadline, self.send(body, &request))
-                    .await
-                    .unwrap_or(Err(RpcError::Deadline))
+                match deadline {
+                    Some(deadline) => tokio::time::timeout(deadline, self.send(body, &request))
+                        .await
+                        .unwrap_or(Err(RpcError::Deadline)),
+                    None => self.send(body, &request).await,
+                }
             })
             .await;
         match outcome {
@@ -345,6 +359,13 @@ impl RpcClient {
     }
 }
 
+fn is_loopback_http(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("http://") else { return false };
+    let authority = rest.split('/').next().unwrap_or_default();
+    let host = authority.rsplit_once(':').map_or(authority, |(host, _)| host);
+    matches!(host, "localhost" | "127.0.0.1" | "[::1]")
+}
+
 fn http_client() -> BoxService<HttpRequest, Response, OpaqueError> {
     EasyHttpWebClient::connector_builder(WeakScope::detached())
         .with_default_tcp_connector()
@@ -373,4 +394,19 @@ fn circuit_policy(config: &RpcConfig) -> Result<Policy, RpcError> {
             Policy::new(threshold, config.failure_window.max(SHORTEST), recovery, None)
         })
         .ok_or(RpcError::Config("rpc circuit breaker settings are out of range"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_http_is_for_loopback_only() {
+        for url in ["http://127.0.0.1:3000/x", "http://localhost/x", "http://[::1]:80"] {
+            assert!(is_loopback_http(url), "{url}");
+        }
+        for url in ["http://10.0.0.5:3000/x", "http://localhost.evil.com/x", "https://rails"] {
+            assert!(!is_loopback_http(url), "{url}");
+        }
+    }
 }

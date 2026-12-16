@@ -54,11 +54,20 @@ fn an_error_result_is_a_tool_error() {
 }
 
 #[test]
-fn a_json_rpc_error_is_a_tool_error() {
+fn invalid_params_stay_invalid_arguments() {
     let body = json!({ "error": { "code": -32602, "message": "bad arguments" } });
 
     assert!(
-        matches!(interpret(reply(&body)), Err(ToolError::Execution(message)) if message == "bad arguments")
+        matches!(interpret(reply(&body)), Err(ToolError::InvalidArguments(message)) if message == "bad arguments")
+    );
+}
+
+#[test]
+fn other_json_rpc_errors_are_tool_errors() {
+    let body = json!({ "error": { "code": -32000, "message": "Unauthorized" } });
+
+    assert!(
+        matches!(interpret(reply(&body)), Err(ToolError::Execution(message)) if message == "Unauthorized")
     );
 }
 
@@ -89,4 +98,32 @@ fn equal_credentials_share_a_cache_key() {
 
     assert_eq!(cache_key(&one), cache_key(&one.clone()));
     assert_ne!(cache_key(&one), cache_key(&other));
+}
+
+#[test]
+fn every_credential_has_its_own_fingerprint_whatever_the_peer() {
+    let alice = Credentials {
+        headers: [("authorization".to_owned(), "Bearer a".to_owned())].into(),
+        peer: None,
+    };
+    let moved = Credentials { peer: Some("10.0.0.9".to_owned()), ..alice.clone() };
+    let scoped = Credentials {
+        headers: [("authorization".to_owned(), "Bearer a2".to_owned())].into(),
+        peer: None,
+    };
+
+    assert_eq!(credential_fingerprint(&alice), credential_fingerprint(&moved));
+    assert_ne!(credential_fingerprint(&alice), credential_fingerprint(&scoped));
+}
+
+#[test]
+fn credentials_debug_without_their_values() {
+    let credentials = Credentials {
+        headers: [("authorization".to_owned(), "Bearer sentinel".to_owned())].into(),
+        peer: None,
+    };
+
+    let rendered = format!("{credentials:?}");
+
+    assert!(rendered.contains("authorization") && !rendered.contains("sentinel"), "{rendered}");
 }
