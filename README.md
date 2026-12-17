@@ -99,8 +99,8 @@ SOLID_MCP_RACKUP=$(bundle exec ruby -e 'print Gem.loaded_specs["solid_mcp"].full
 
 ## Status
 
-0.x, moving fast. Today the edge serves tools. Prompts, resources, notifications
-pushed from Rails (over Postgres `NOTIFY`) and the tasks extension come next.
+0.x, moving fast. Not every MCP feature is implemented: they are added when I need
+them or when someone needs them. Today the edge serves tools.
 
 ## License
 
