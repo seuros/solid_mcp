@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+## [0.6.2](https://github.com/seuros/solid_mcp/compare/v0.6.1...v0.6.2) (2026-12-17)
+
+
+### Features
+
+* serve prompts, resources, resource templates and completions ([#19](https://github.com/seuros/solid_mcp/issues/19)) ([27f8021](https://github.com/seuros/solid_mcp/commit/27f8021fb69991f2c85d7c41aa606a4e7a2dba17))
+
 ## [0.6.1](https://github.com/seuros/solid_mcp/compare/v0.6.0...v0.6.1) (2026-12-17)
 
 
