@@ -91,3 +91,25 @@ namespace :native do
     SolidMCPRelease.build_gem
   end
 end
+
+namespace :gems do
+  release_version = ->(tag) { (tag || "v#{SolidMCPRelease.crate_version}").delete_prefix("v") }
+
+  desc "Download the gems CI attached to a GitHub release into pkg/ (default tag: v<version>)"
+  task :fetch, [:tag] do |_task, args|
+    version = release_version.call(args[:tag])
+    sh "gh", "release", "download", "v#{version}", "--repo", "seuros/solid_mcp",
+       "--pattern", "solid_mcp-#{version}*.gem", "--dir", "pkg", "--clobber"
+  end
+
+  desc "Fetch a release's gems, then push each to rubygems.org (GEM_OTP: one code for all)"
+  task :push, [:tag] => :fetch do |_task, args|
+    gems = Dir["pkg/solid_mcp-#{release_version.call(args[:tag])}*.gem"]
+    abort "no gems in pkg/ for this release" if gems.empty?
+
+    otp = ENV.fetch("GEM_OTP", "")
+    otp = otp.empty? ? [] : [ "--otp", otp ]
+    failed = gems.reject { |gem| system("gem", "push", gem, *otp) }
+    abort "not pushed: #{failed.join(', ')}" if failed.any?
+  end
+end
