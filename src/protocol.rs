@@ -179,6 +179,18 @@ pub struct Principal {
 pub struct Manifest {
     pub digest: String,
     pub tools: Vec<ManifestTool>,
+    #[serde(default)]
+    pub prompts: Vec<ManifestEntry>,
+    #[serde(default)]
+    pub resources: Vec<ManifestEntry>,
+    #[serde(default)]
+    pub resource_templates: Vec<ManifestEntry>,
+}
+
+/// A `prompts/list`, `resources/list` or `resources/templates/list` entry.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ManifestEntry {
+    pub definition: Value,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -226,12 +226,13 @@ impl RpcClient {
     ///
     /// Transport, deadline, open circuit, non-2xx, or a reply that does not answer `request`.
     pub async fn call(&self, request: Request) -> Result<Reply, RpcError> {
-        // A docked dispatch is bounded by the bay's queue and request timeouts, which
+        // Only describe is control traffic; the rest runs the app's Gateway and listings.
+        // A docked call is bounded by the bay's queue and request timeouts, which
         // recycle a stuck worker; an outer timer would drop the call before that happens.
         let deadline = match (&self.transport, request.operation) {
-            (Transport::Docking(_), Operation::Dispatch) => None,
-            (Transport::Http { .. }, Operation::Dispatch) => Some(self.dispatch_deadline),
-            _ => Some(self.control_deadline),
+            (_, Operation::Describe) => Some(self.control_deadline),
+            (Transport::Docking(_), _) => None,
+            (Transport::Http { .. }, _) => Some(self.dispatch_deadline),
         };
         let body = serde_json::to_vec(&request)
             .map_err(|error| RpcError::Transport(format!("cannot encode request: {error}")))?;

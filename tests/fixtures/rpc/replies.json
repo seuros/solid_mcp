@@ -43,7 +43,10 @@
           "tools": [
             {"definition": {"name": "add", "inputSchema": {"type": "object"}}},
             {"definition": {"name": "plan_trip", "inputSchema": {"type": "object"}}, "asks_for_input": true}
-          ]
+          ],
+          "prompts": [{"definition": {"name": "greeting", "arguments": [{"name": "name", "required": true}]}}],
+          "resources": [{"definition": {"uri": "notes://1", "name": "Note 1"}}],
+          "resource_templates": [{"definition": {"uriTemplate": "notes://{id}", "name": "note"}}]
         }
       },
       "expect": {"valid": true, "outcome": "accepted"}

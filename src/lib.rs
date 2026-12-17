@@ -18,8 +18,9 @@ use mcp_host::transport::http::{HttpHealthCheck, HttpTransport, HttpTransportCon
 use mothership_hangar::{Bay, BayConfig, HttpBaySettings};
 
 use crate::config::{BaySpec, Config, Rails};
-use crate::edge::{Manifests, RailsAuthenticator, manifest_middleware};
+use crate::edge::{Manifests, RailsAuthenticator, RailsCompletions, manifest_middleware};
 use crate::rpc::{RpcClient, RpcConfig, Target};
+use mcp_host::registry::resources::ResourceRetryConfig;
 
 const BAY_NAME: &str = "rails";
 const DRAIN: Duration = Duration::from_secs(10);
@@ -68,6 +69,10 @@ async fn serve_with(
     };
     let mut builder = Server::builder(describe.server_info.name, describe.server_info.version)
         .with_tools(false)
+        .with_prompts(false)
+        .with_resources(false, false)
+        .with_resource_templates()
+        .with_completion()
         .with_circuit_breaker(breaker)
         .add_middleware(manifest_middleware(Arc::clone(&manifests)));
     if let Some(title) = describe.server_info.title {
@@ -101,7 +106,14 @@ async fn serve_with(
         health_check: Some(health),
         ..Default::default()
     };
-    HttpTransport::new(builder.build(), transport).run().await.context("MCP transport")
+    let server = builder.build();
+    server.completion_manager().set_default_provider(Arc::new(RailsCompletions(Arc::clone(&rpc))));
+    // A bay dispatch is retried by Rails' own recovery, never by the reader.
+    server.resource_manager().set_retry_config(ResourceRetryConfig {
+        max_attempts: 1,
+        ..ResourceRetryConfig::default()
+    });
+    HttpTransport::new(server, transport).run().await.context("MCP transport")
 }
 
 /// Ready while Rails answers: its bay (when the edge runs one) has a docked thread, and

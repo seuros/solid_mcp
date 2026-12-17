@@ -11,6 +11,7 @@ use mcp_host::registry::tools::ToolInfo;
 use mcp_host::server::handler::RequestContext;
 use mcp_host::server::middleware::MiddlewareFn;
 use mcp_host::server::profile::SessionProfile;
+use mcp_host::server::session::Session;
 use mcp_host::transport::http::{
     HttpAuthFuture, HttpAuthOutcome, HttpAuthRequest, HttpAuthenticator, HttpTransportError,
 };
@@ -20,6 +21,10 @@ use sha2::{Digest as _, Sha256};
 
 use crate::protocol::{Credentials, Manifest, Outcome, Reply};
 use crate::rpc::RpcClient;
+
+mod catalog;
+
+pub use catalog::{ProxyPrompt, ProxyResource, ProxyTemplate, RailsCompletions};
 
 const CREDENTIALS_KEY: &str = "solid_mcp.credentials";
 const MANIFEST_KEY: &str = "solid_mcp.manifest";
@@ -61,6 +66,19 @@ impl Manifests {
         for tool in manifest.tools {
             let proxy = ProxyTool::new(Arc::clone(rpc), tool.definition, tool.asks_for_input)?;
             profile.tool_extras.push(Arc::new(proxy));
+        }
+        for prompt in manifest.prompts {
+            profile
+                .prompt_extras
+                .push(Arc::new(ProxyPrompt::new(Arc::clone(rpc), prompt.definition)?));
+        }
+        for resource in manifest.resources {
+            let proxy = ProxyResource::new(Arc::clone(rpc), resource.definition)?;
+            profile.resource_extras.push(Arc::new(proxy));
+        }
+        for template in manifest.resource_templates {
+            let proxy = ProxyTemplate::new(Arc::clone(rpc), template.definition)?;
+            profile.resource_template_extras.push(Arc::new(proxy));
         }
         if self.0.len() >= MAX_CACHED_MANIFESTS {
             self.0.retain(|_, cached| {
@@ -203,7 +221,7 @@ fn cache_key(credentials: &Credentials) -> String {
     hex::encode(Sha256::digest(encoded))
 }
 
-/// Gives each session the tools of its caller's manifest, swapping them when the digest changes.
+/// Gives each session the tools, prompts and resources of its caller's manifest, swapping them when the digest changes.
 #[must_use]
 pub fn manifest_middleware(manifests: Arc<Manifests>) -> MiddlewareFn {
     Arc::new(move |ctx: RequestContext| {
@@ -225,6 +243,25 @@ pub fn manifest_middleware(manifests: Arc<Manifests>) -> MiddlewareFn {
         session.set_state(APPLIED_KEY, Value::String(digest));
         Ok(ctx)
     })
+}
+
+/// What the client presented when it authenticated this session.
+fn caller_credentials(session: &Session) -> Option<Credentials> {
+    session.get_state(CREDENTIALS_KEY).and_then(|value| serde_json::from_value(value).ok())
+}
+
+/// Rails is asked statelessly, with the client's own capabilities and info.
+fn stateless_meta(session: &Session) -> Map<String, Value> {
+    let mut meta = Map::new();
+    meta.insert(PROTOCOL_VERSION_META.to_owned(), json!(RAILS_PROTOCOL_VERSION));
+    meta.insert(
+        CLIENT_CAPABILITIES_META.to_owned(),
+        session.capabilities().map_or_else(|| json!({}), |c| json!(c)),
+    );
+    if let Some(info) = session.client_info() {
+        meta.insert(CLIENT_INFO_META.to_owned(), json!(info));
+    }
+    meta
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -262,16 +299,7 @@ impl ProxyTool {
         at: Option<&Checkpoint>,
         answers: &Answers,
     ) -> Value {
-        let session = ctx.session;
-        let mut meta = Map::new();
-        meta.insert(PROTOCOL_VERSION_META.to_owned(), json!(RAILS_PROTOCOL_VERSION));
-        meta.insert(
-            CLIENT_CAPABILITIES_META.to_owned(),
-            session.capabilities().map_or_else(|| json!({}), |c| json!(c)),
-        );
-        if let Some(info) = session.client_info() {
-            meta.insert(CLIENT_INFO_META.to_owned(), json!(info));
-        }
+        let meta = stateless_meta(ctx.session);
         let mut params = json!({ "name": self.info.name, "arguments": ctx.params, "_meta": meta });
         if let Some(at) = at {
             let responses: Map<String, Value> = at
@@ -325,10 +353,7 @@ impl Tool for ProxyTool {
 
     fn execute<'a>(&'a self, ctx: ExecutionContext<'a>) -> ToolFuture<'a> {
         Box::pin(async move {
-            let credentials: Credentials = ctx
-                .session
-                .get_state(CREDENTIALS_KEY)
-                .and_then(|value| serde_json::from_value(value).ok())
+            let credentials = caller_credentials(ctx.session)
                 .ok_or_else(|| ToolError::Internal("caller credentials are missing".to_owned()))?;
             drive(&ctx, |at: Option<Checkpoint>, answers: Answers| {
                 let message = self.message(&ctx, at.as_ref(), &answers);
