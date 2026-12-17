@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+## [0.6.1](https://github.com/seuros/solid_mcp/compare/v0.6.0...v0.6.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* health endpoints, resource metadata, and a token that stays secret ([#17](https://github.com/seuros/solid_mcp/issues/17)) ([8da6470](https://github.com/seuros/solid_mcp/commit/8da6470411491209e2f02bb564523b024f11a66b))
+
 ## [0.6.0](https://github.com/seuros/solid_mcp/compare/v0.5.0...v0.6.0) (2026-12-17)
 
 
