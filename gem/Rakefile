@@ -1,10 +1,8 @@
 # frozen_string_literal: true
 
-require "rake/testtask"
-
-Rake::TestTask.new(:test) do |t|
-  t.libs << "test"
-  t.test_files = FileList["test/**/*_test.rb"].exclude("test/dummy/**/*")
+desc "Run the suite, each test in its own cell"
+task :test do
+  sh "bundle exec padded_cell"
 end
 
 task default: :test
