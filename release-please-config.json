@@ -1,0 +1,18 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "rust",
+  "include-component-in-tag": false,
+  "bump-minor-pre-major": true,
+  "bump-patch-for-minor-pre-major": true,
+  "packages": {
+    ".": {
+      "component": "solid_mcp",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "gem/lib/solid_mcp/version.rb"
+        }
+      ]
+    }
+  }
+}
