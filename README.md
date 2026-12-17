@@ -45,6 +45,13 @@ four calls:
 
 Sessions and pending questions belong to the caller's exact credentials.
 
+## Requirements
+
+- **PostgreSQL.** Rails reaches the edge with `LISTEN`/`NOTIFY`. Other databases
+  have no equivalent, and supporting them would mean maintaining a bespoke
+  push/pub-sub layer, so SolidMCP runs on PostgreSQL only.
+- Ruby 4.0+, Rails 8.1+, ActionMCP 0.300+.
+
 ## Install
 
 ```ruby
