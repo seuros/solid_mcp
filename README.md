@@ -115,7 +115,16 @@ endpoint set to one of those paths keeps it.
 ## Status
 
 0.x, moving fast. Not every MCP feature is implemented: they are added when I need
-them or when someone needs them. Today the edge serves tools.
+them or when someone needs them. Today the edge serves tools, prompts, resources,
+resource templates and completions.
+
+Each caller's catalog (every tool, prompt, resource and template it can see) reaches
+the edge in one reply of at most 8 MiB, refreshed when the caller's identity is
+looked up again. Resources a template lists are meant to be a handful of entry
+points; one per database row belongs behind the template instead.
+
+Completion answers carry values only: when Rails refuses one or has more than 100
+matches, the client gets the values without the reason or `hasMore`.
 
 Gateways that authenticate through Rack middleware (Warden, Devise JWT) don't work
 behind the edge yet: the Gateway sees the request's headers, not a request that went

@@ -19,6 +19,47 @@ class DispatcherTest < Minitest::Test
     assert_equal({ "add" => false, "plan_trip" => true, "whoami" => false }, tools)
   end
 
+  def test_the_manifest_lists_prompts_resources_and_templates
+    manifest = rpc("manifest")["manifest"]
+
+    assert_equal [ "greeting" ], manifest["prompts"].map { it.dig("definition", "name") }
+    assert_equal [ "notes://1" ], manifest["resources"].map { it.dig("definition", "uri") }
+    assert_equal [ "notes://{id}" ], manifest["resource_templates"].map { it.dig("definition", "uriTemplate") }
+  end
+
+  def test_a_tools_only_profile_lists_no_prompts_or_resources
+    ActionMCP.with_profile(:minimal) do
+      dispatcher = SolidMCP::Dispatcher.new
+      request = { "credentials" => {} }
+      manifest = dispatcher.send(:manifest_of, dispatcher.send(:caller_session, request), request)
+
+      assert_equal %w[add], manifest[:tools].map { it[:definition][:name] }
+      assert_empty manifest[:prompts] + manifest[:resources] + manifest[:resource_templates]
+    end
+  end
+
+  def test_dispatch_gets_a_prompt_and_reads_a_resource_as_the_caller
+    prompt = rpc("dispatch", message: rpc_message("prompts/get", "name" => "greeting", "arguments" => { "name" => "Ada" }))
+    read = rpc("dispatch", token: "alice-token", message: rpc_message("resources/read", "uri" => "notes://7"))
+
+    assert_equal "Greet Ada", prompt.dig("response", "body", "result", "messages", 0, "content", "text")
+    assert_equal "Note 7 for alice", read.dig("response", "body", "result", "contents", 0, "text")
+  end
+
+  def test_an_unknown_resource_names_its_uri
+    reply = rpc("dispatch", message: rpc_message("resources/read", "uri" => "nope://1"))
+
+    assert_equal -32_602, reply.dig("response", "body", "error", "code")
+    assert_equal "nope://1", reply.dig("response", "body", "error", "data", "uri")
+  end
+
+  def test_dispatch_completes_a_prompt_argument
+    reply = rpc("dispatch", message: rpc_message("completion/complete", "ref" => { "type" => "ref/prompt", "name" => "greeting" },
+                                                                     "argument" => { "name" => "name", "value" => "a" }))
+
+    assert_equal %w[Ada Alan], reply.dig("response", "body", "result", "completion", "values")
+  end
+
   def test_identify_names_the_caller_and_its_manifest
     alice = rpc("identify", token: "alice-token")
     bob = rpc("identify", token: "bob-token")
@@ -92,6 +133,10 @@ class DispatcherTest < Minitest::Test
     assert_equal %w[add plan_trip whoami], tools.sort
   ensure
     ActionMCP.thread_profiles.value = nil
+  end
+
+  def rpc_message(method, params)
+    { "jsonrpc" => "2.0", "id" => 1, "method" => method, "params" => params.merge("_meta" => STATELESS_META) }
   end
 
   def test_a_failing_operation_is_a_fault_not_an_exception
