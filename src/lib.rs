@@ -7,13 +7,14 @@ pub mod rpc;
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use base64::Engine as _;
 use mcp_host::registry::tools::ToolBreakerConfig;
 use mcp_host::server::Server;
-use mcp_host::transport::http::{HttpTransport, HttpTransportConfig};
+use mcp_host::transport::http::{HttpHealthCheck, HttpTransport, HttpTransportConfig};
 use mothership_hangar::{Bay, BayConfig, HttpBaySettings};
 
 use crate::config::{BaySpec, Config, Rails};
@@ -22,6 +23,7 @@ use crate::rpc::{RpcClient, RpcConfig, Target};
 
 const BAY_NAME: &str = "rails";
 const DRAIN: Duration = Duration::from_secs(10);
+const PROBE_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Start (or reach) Rails, ask it who it is, then serve MCP until shutdown.
 ///
@@ -40,14 +42,18 @@ pub async fn serve(config: Config) -> Result<()> {
             (Target::Bay(Arc::clone(&bay)), Some(bay))
         }
     };
-    let served = serve_with(&config, RpcConfig::new(target, token)).await;
+    let served = serve_with(&config, RpcConfig::new(target, token), bay.clone()).await;
     if let Some(bay) = bay {
         bay.shutdown(DRAIN).await;
     }
     served
 }
 
-async fn serve_with(config: &Config, mut rpc_config: RpcConfig) -> Result<()> {
+async fn serve_with(
+    config: &Config,
+    mut rpc_config: RpcConfig,
+    bay: Option<Arc<Bay>>,
+) -> Result<()> {
     rpc_config.dispatch_deadline = config.dispatch_deadline;
     let rpc = Arc::new(RpcClient::new(&rpc_config)?);
     let describe = rpc.describe().await.context("Rails describe")?;
@@ -74,6 +80,9 @@ async fn serve_with(config: &Config, mut rpc_config: RpcConfig) -> Result<()> {
         builder = builder.with_request_state_key(key);
     }
 
+    let health = Arc::new(Readiness { bay, answered: AtomicBool::new(true) });
+    // Stops with the transport, whether it returns, fails or is cancelled.
+    let _probe = AbortOnDrop(tokio::spawn(probe_rails(Arc::clone(&rpc), Arc::clone(&health))));
     let authenticator = RailsAuthenticator::new(Arc::clone(&rpc), manifests, config.identity_ttl);
     let transport = HttpTransportConfig {
         bind_addr: config.bind.clone(),
@@ -82,9 +91,50 @@ async fn serve_with(config: &Config, mut rpc_config: RpcConfig) -> Result<()> {
         allowed_origins: config.allowed_origins.clone(),
         authenticator: Some(Arc::new(authenticator)),
         auth_headers: config.auth_headers.clone(),
+        resource_metadata: config.resource_metadata.clone(),
+        // An endpoint already at one of these keeps it.
+        health_paths: ["/up", "/health"]
+            .into_iter()
+            .filter(|path| *path != config.endpoint)
+            .map(str::to_owned)
+            .collect(),
+        health_check: Some(health),
         ..Default::default()
     };
     HttpTransport::new(builder.build(), transport).run().await.context("MCP transport")
+}
+
+/// Ready while Rails answers: its bay (when the edge runs one) has a docked thread, and
+/// the last `describe` probe succeeded.
+#[derive(Debug)]
+struct Readiness {
+    bay: Option<Arc<Bay>>,
+    answered: AtomicBool,
+}
+
+impl HttpHealthCheck for Readiness {
+    fn is_ready(&self) -> bool {
+        self.bay.as_ref().is_none_or(|bay| bay.is_alive()) && self.answered.load(Ordering::Relaxed)
+    }
+}
+
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// Ask Rails `describe` on a timer, independent of client traffic: this is what lets an
+/// open breaker close again while a load balancer keeps the edge out of rotation.
+async fn probe_rails(rpc: Arc<RpcClient>, readiness: Arc<Readiness>) {
+    let mut interval = tokio::time::interval(PROBE_INTERVAL);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        interval.tick().await;
+        readiness.answered.store(rpc.describe().await.is_ok(), Ordering::Relaxed);
+    }
 }
 
 fn bay_config(spec: &BaySpec, token: &[u8], dispatch_deadline: Duration) -> BayConfig {

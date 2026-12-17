@@ -30,6 +30,8 @@ pub struct Config {
     /// Bind beyond loopback; mcp-host then requires the Rails authenticator, which is always set.
     pub public: bool,
     pub allowed_origins: Vec<String>,
+    /// RFC 9728 protected-resource metadata URL, named in every 401.
+    pub resource_metadata: Option<String>,
     pub rails: Rails,
     /// Generated per run when the edge runs the bay itself.
     pub rpc_token: Option<Vec<u8>>,
@@ -90,6 +92,13 @@ impl Config {
         };
 
         let rpc_token = base64("SOLID_MCP_RPC_TOKEN_BASE64")?;
+        if rpc_token.as_ref().is_some_and(|token| {
+            token.is_empty() || !token.iter().all(|byte| (0x21..=0x7e).contains(byte))
+        }) {
+            bail!(
+                "SOLID_MCP_RPC_TOKEN_BASE64 must decode to visible ASCII text: it travels in an Authorization header"
+            );
+        }
         let rails = if let Some(url) = var("SOLID_MCP_RAILS_URL") {
             if rpc_token.is_none() {
                 bail!("SOLID_MCP_RPC_TOKEN_BASE64 is required with SOLID_MCP_RAILS_URL");
@@ -124,6 +133,7 @@ impl Config {
             endpoint: var("SOLID_MCP_ENDPOINT").unwrap_or_else(|| "/mcp".to_owned()),
             public: var("SOLID_MCP_PUBLIC").is_some_and(|value| value == "1" || value == "true"),
             allowed_origins: list("SOLID_MCP_ALLOWED_ORIGINS"),
+            resource_metadata: var("SOLID_MCP_RESOURCE_METADATA"),
             rails,
             rpc_token,
             auth_headers: list("SOLID_MCP_AUTH_HEADERS"),

@@ -16,7 +16,7 @@ name = "solid_mcp"
 path = "src/main.rs"
 
 [dependencies]
-mcp-host = { version = "0.34", default-features = false, features = ["http"] }
+mcp-host = { version = "0.35", default-features = false, features = ["http"] }
 tokio = { version = "1.53", features = ["full"] }
 # Client side of the Rails RPC; the server side comes in through mcp-host.
 rama = { version = "0.5.0", features = ["http-backend", "dns", "tcp", "rustls", "ring"] }

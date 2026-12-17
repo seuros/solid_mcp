@@ -50,3 +50,47 @@ class RpcEndpointTest < Minitest::Test
     assert_equal 405, @endpoint.get("/describe", "HTTP_AUTHORIZATION" => "Bearer #{TOKEN}").status
   end
 end
+
+class RpcEndpointSecretsTest < Minitest::Test
+  def test_inspect_never_shows_the_token
+    config = SolidMCP::Configuration.new
+    config.rpc_token = "sentinel-token"
+
+    [ SolidMCP::RpcEndpoint.new(config: config).inspect, config.inspect ].each do |shown|
+      refute_includes shown, "sentinel-token"
+      assert_includes shown, "[FILTERED]"
+    end
+  end
+
+  def test_a_token_that_does_not_decode_to_text_is_refused
+    with_env("SOLID_MCP_RPC_TOKEN_BASE64" => Base64.strict_encode64("\x00\xFF binary".b)) do
+      error = assert_raises(ArgumentError) { SolidMCP::Configuration.new.rpc_token }
+      assert_includes error.message, "visible ASCII"
+    end
+  end
+
+  def test_a_broken_token_still_inspects_without_raising_or_showing_it
+    with_env("SOLID_MCP_RPC_TOKEN_BASE64" => Base64.strict_encode64("\x00sentinel".b)) do
+      shown = SolidMCP::Configuration.new.inspect
+
+      assert_includes shown, "[FILTERED]"
+      refute_includes shown, "sentinel"
+    end
+  end
+
+  def test_a_text_token_is_read
+    with_env("SOLID_MCP_RPC_TOKEN_BASE64" => Base64.strict_encode64("edge-secret")) do
+      assert_equal "edge-secret", SolidMCP::Configuration.new.rpc_token
+    end
+  end
+
+  private
+
+  def with_env(vars)
+    previous = vars.keys.to_h { [ it, ENV[it] ] }
+    vars.each { |name, value| ENV[name] = value }
+    yield
+  ensure
+    previous.each { |name, value| ENV[name] = value }
+  end
+end
