@@ -22,6 +22,11 @@ module SolidMCP
       Rails.application.executor.wrap { handle(env) }
     end
 
+    # Shown by `bin/rails routes`: never the token.
+    def inspect
+      "#<#{self.class.name} config=#{@config.inspect}>"
+    end
+
     private
 
     def handle(env)

@@ -27,6 +27,7 @@ fn defaults_bind_loopback() {
     assert!(!config.public);
     assert_eq!(config.rpc_token.as_deref(), Some(&b"secret"[..]));
     assert_eq!(config.identity_ttl, Duration::from_secs(30));
+    assert_eq!(config.resource_metadata, None);
 }
 
 #[test]
@@ -35,6 +36,13 @@ fn lists_split_on_commas() {
     vars.push(("SOLID_MCP_AUTH_HEADERS", "X-Api-Key, X-Tenant,"));
 
     assert_eq!(config(&vars).unwrap().auth_headers, ["X-Api-Key", "X-Tenant"]);
+}
+
+#[test]
+fn a_token_must_decode_to_visible_ascii() {
+    let binary = [REQUIRED[0], ("SOLID_MCP_RPC_TOKEN_BASE64", "AP8=")];
+
+    assert!(config(&binary).unwrap_err().to_string().contains("visible ASCII"));
 }
 
 #[test]

@@ -98,19 +98,28 @@ bundle exec solid_mcp serve
 | `SOLID_MCP_PUBLIC` | off | Bind beyond loopback |
 | `SOLID_MCP_ALLOWED_ORIGINS` | | Comma-separated browser origins |
 | `SOLID_MCP_AUTH_HEADERS` | | Headers, besides `Authorization`, your Gateway reads |
+| `SOLID_MCP_RESOURCE_METADATA` | | RFC 9728 protected-resource metadata URL, named in every 401 for OAuth clients |
 | `SOLID_MCP_APP_DIR` | current directory | |
 | `SOLID_MCP_BINARY` | the platform gem's | The edge binary the launcher runs |
 | `SOLID_MCP_WORKERS` / `SOLID_MCP_THREADS` | `0` / `5` | Rails processes and threads |
 | `SOLID_MCP_DISPATCH_TIMEOUT` | `120` | Seconds a tool call may run |
 | `SOLID_MCP_IDENTITY_TTL` | `30` | Seconds a caller's identity is reused |
 | `SOLID_MCP_REQUEST_STATE_KEY_BASE64` | random | Share it across edges behind one endpoint |
-| `SOLID_MCP_RAILS_URL` | | Reach a Rails running elsewhere instead (needs `SOLID_MCP_RPC_TOKEN_BASE64`) |
+| `SOLID_MCP_RAILS_URL` | | Reach a Rails running elsewhere instead (needs `SOLID_MCP_RPC_TOKEN_BASE64`, which must decode to visible ASCII text: it travels in an `Authorization` header) |
 | `SOLID_MCP_LOG` | `info` | |
+
+`GET /up` and `GET /health` answer `200` while Rails answers the edge's probe (every
+five seconds) and, when the edge runs it, its bay has a live thread; `503` otherwise. An
+endpoint set to one of those paths keeps it.
 
 ## Status
 
 0.x, moving fast. Not every MCP feature is implemented: they are added when I need
 them or when someone needs them. Today the edge serves tools.
+
+Gateways that authenticate through Rack middleware (Warden, Devise JWT) don't work
+behind the edge yet: the Gateway sees the request's headers, not a request that went
+through the app's middleware.
 
 ## License
 
