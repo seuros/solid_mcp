@@ -5,10 +5,10 @@ Context Protocol to clients and runs your Rails app behind it, so
 [ActionMCP](https://github.com/seuros/action_mcp) tools keep working while the
 connections, streams and waiting happen outside Puma.
 
-```
-MCP client ──▶ solid_mcp (Rust, mcp-host) ──docking──▶ your Rails app (shuttlebay)
-                connections, sessions,                 Gateway, tools,
-                streams, questions                     ActionMCP
+```mermaid
+flowchart LR
+    client([MCP client]) -- MCP --> edge["solid_mcp (Rust, mcp-host)<br/>connections, sessions,<br/>streams, questions"]
+    edge -- "docking<br/>(Unix socket)" --> rails["your Rails app (shuttlebay)<br/>Gateway, tools, ActionMCP"]
 ```
 
 ## When you need it
