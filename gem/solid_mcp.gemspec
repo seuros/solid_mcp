@@ -18,7 +18,13 @@ Gem::Specification.new do |spec|
   spec.metadata["source_code_uri"] = spec.homepage
   spec.metadata["rubygems_mfa_required"] = "true"
 
-  spec.files = Dir["lib/**/*.rb", "lib/**/*.ru", "LICENSE.txt", "README.md"]
+  # Set by `rake native:package[<platform>]`, which stages vendor/<platform>/bin/solid_mcp.
+  platform = ENV.fetch("SOLID_MCP_PLATFORM", "")
+  spec.platform = platform unless platform.empty?
+
+  spec.files = Dir["lib/**/*.rb", "lib/**/*.ru", "exe/*", "vendor/*/bin/solid_mcp", "LICENSE.txt", "README.md"]
+  spec.bindir = "exe"
+  spec.executables = [ "solid_mcp" ]
   spec.require_paths = [ "lib" ]
 
   spec.add_dependency "actionmcp", ">= 0.300.0"

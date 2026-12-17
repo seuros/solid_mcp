@@ -61,7 +61,9 @@ Sessions and pending questions belong to the caller's exact credentials.
 gem "solid_mcp"
 ```
 
-The edge binary ships with the gem's platform builds; until those are out, build it:
+The edge binary ships inside the platform gem: `arm64-darwin`, `x86_64-darwin`,
+`x86_64-linux-gnu`, `aarch64-linux-gnu`, `x86_64-linux-musl`. Elsewhere, build it and
+point `SOLID_MCP_BINARY` at it:
 
 ```sh
 cargo install --git https://github.com/seuros/solid_mcp
@@ -86,8 +88,7 @@ end
 From the app's directory:
 
 ```sh
-SOLID_MCP_RACKUP=$(bundle exec ruby -e 'print Gem.loaded_specs["solid_mcp"].full_gem_path')/lib/solid_mcp/edge.ru \
-  solid_mcp serve
+bundle exec solid_mcp serve
 ```
 
 | Variable | Default | |
@@ -97,8 +98,8 @@ SOLID_MCP_RACKUP=$(bundle exec ruby -e 'print Gem.loaded_specs["solid_mcp"].full
 | `SOLID_MCP_PUBLIC` | off | Bind beyond loopback |
 | `SOLID_MCP_ALLOWED_ORIGINS` | | Comma-separated browser origins |
 | `SOLID_MCP_AUTH_HEADERS` | | Headers, besides `Authorization`, your Gateway reads |
-| `SOLID_MCP_RACKUP` | | The gem's `edge.ru` |
 | `SOLID_MCP_APP_DIR` | current directory | |
+| `SOLID_MCP_BINARY` | the platform gem's | The edge binary the launcher runs |
 | `SOLID_MCP_WORKERS` / `SOLID_MCP_THREADS` | `0` / `5` | Rails processes and threads |
 | `SOLID_MCP_DISPATCH_TIMEOUT` | `120` | Seconds a tool call may run |
 | `SOLID_MCP_IDENTITY_TTL` | `30` | Seconds a caller's identity is reused |
