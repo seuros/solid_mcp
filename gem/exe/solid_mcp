@@ -1,0 +1,7 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Loads only the launcher: the app boots inside the bay the edge starts.
+require_relative "../lib/solid_mcp/binary"
+
+SolidMCP::Binary.exec(ARGV)
