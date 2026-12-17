@@ -1,0 +1,10 @@
+{
+  "description": "What both sides agree on: the operations the edge requires, and what an accepted reply to each must carry",
+  "required_capabilities": ["identify", "manifest", "dispatch"],
+  "accepted_fields": {
+    "describe": ["describe"],
+    "identify": ["principal", "manifest_digest"],
+    "manifest": ["manifest"],
+    "dispatch": ["response"]
+  }
+}

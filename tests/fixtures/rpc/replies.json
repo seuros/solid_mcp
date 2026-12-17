@@ -1,0 +1,97 @@
+{
+  "description": "Replies the edge must accept or refuse, per operation",
+  "cases": [
+    {
+      "name": "accepted describe",
+      "operation": "describe",
+      "reply": {
+        "version": 1, "operation": "describe", "request_id": "r-1", "outcome": "accepted",
+        "describe": {
+          "supported_versions": [1],
+          "capabilities": ["identify", "manifest", "dispatch"],
+          "ready": true,
+          "server_info": {"name": "Dummy", "version": "1.0.0"}
+        }
+      },
+      "expect": {"valid": true, "outcome": "accepted"}
+    },
+    {
+      "name": "accepted identify",
+      "operation": "identify",
+      "reply": {
+        "version": 1, "operation": "identify", "request_id": "r-1", "outcome": "accepted",
+        "principal": {"source": "action_mcp", "subject": "7c1f"},
+        "manifest_digest": "sha256:ab12",
+        "future_field": "ignored"
+      },
+      "expect": {"valid": true, "outcome": "accepted"}
+    },
+    {
+      "name": "denied identify carries no principal",
+      "operation": "identify",
+      "reply": {"version": 1, "operation": "identify", "request_id": "r-1", "outcome": "denied", "reason": "invalid token"},
+      "expect": {"valid": true, "outcome": "denied"}
+    },
+    {
+      "name": "accepted manifest",
+      "operation": "manifest",
+      "reply": {
+        "version": 1, "operation": "manifest", "request_id": "r-1", "outcome": "accepted",
+        "manifest_digest": "sha256:ab12",
+        "manifest": {
+          "digest": "sha256:ab12",
+          "tools": [
+            {"definition": {"name": "add", "inputSchema": {"type": "object"}}},
+            {"definition": {"name": "plan_trip", "inputSchema": {"type": "object"}}, "asks_for_input": true}
+          ]
+        }
+      },
+      "expect": {"valid": true, "outcome": "accepted"}
+    },
+    {
+      "name": "accepted dispatch",
+      "operation": "dispatch",
+      "reply": {
+        "version": 1, "operation": "dispatch", "request_id": "r-1", "outcome": "accepted",
+        "response": {"status": 200, "body": {"jsonrpc": "2.0", "id": 1, "result": {"resultType": "complete", "content": []}}}
+      },
+      "expect": {"valid": true, "outcome": "accepted"}
+    },
+    {
+      "name": "a missing outcome is a fault",
+      "operation": "dispatch",
+      "reply": {"version": 1, "operation": "dispatch", "request_id": "r-1"},
+      "expect": {"valid": true, "outcome": "fault"}
+    },
+    {
+      "name": "an accepted identify without a principal",
+      "operation": "identify",
+      "reply": {"version": 1, "operation": "identify", "request_id": "r-1", "outcome": "accepted", "manifest_digest": "x"},
+      "expect": {"valid": false}
+    },
+    {
+      "name": "another request id",
+      "operation": "dispatch",
+      "reply": {"version": 1, "operation": "dispatch", "request_id": "r-2", "outcome": "fault"},
+      "expect": {"valid": false}
+    },
+    {
+      "name": "another operation",
+      "operation": "dispatch",
+      "reply": {"version": 1, "operation": "identify", "request_id": "r-1", "outcome": "fault"},
+      "expect": {"valid": false}
+    },
+    {
+      "name": "another version",
+      "operation": "dispatch",
+      "reply": {"version": 2, "operation": "dispatch", "request_id": "r-1", "outcome": "fault"},
+      "expect": {"valid": false}
+    },
+    {
+      "name": "an unknown outcome",
+      "operation": "dispatch",
+      "reply": {"version": 1, "operation": "dispatch", "request_id": "r-1", "outcome": "maybe"},
+      "expect": {"valid": false}
+    }
+  ]
+}

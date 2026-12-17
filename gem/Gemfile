@@ -1,0 +1,11 @@
+# frozen_string_literal: true
+
+source "https://rubygems.org"
+
+gemspec
+
+gem "shuttlebay", path: "../../../atlas_monkey_fleet/shuttlebay"
+gem "minitest"
+gem "puma"
+gem "rake"
+gem "sqlite3"

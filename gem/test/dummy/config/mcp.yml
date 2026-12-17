@@ -1,0 +1,11 @@
+shared:
+  authentication: ["bearer_token", "none"]
+  server_instructions:
+    - "SolidMCP's test app"
+  profiles:
+    primary:
+      tools:
+        - all
+    minimal:
+      tools:
+        - add
