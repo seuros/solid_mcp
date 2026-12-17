@@ -49,7 +49,9 @@ Sessions and pending questions belong to the caller's exact credentials.
 
 - **PostgreSQL.** Rails reaches the edge with `LISTEN`/`NOTIFY`. Other databases
   have no equivalent, and supporting them would mean maintaining a bespoke
-  push/pub-sub layer, so SolidMCP runs on PostgreSQL only.
+  push/pub-sub layer, so SolidMCP runs on PostgreSQL only. If that changes, PRs
+  are welcome: whoever adds another database maintains that subsystem, with their
+  name on it. Installing PostgreSQL 18 is easier and cheaper.
 - Ruby 4.0+, Rails 8.1+, ActionMCP 0.300+.
 
 ## Install
